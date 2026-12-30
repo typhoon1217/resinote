@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.graphics.Color
 import java.io.File
 import java.util.Locale
 import org.json.JSONArray
@@ -59,7 +60,8 @@ class FaceTest {
             Locale.setDefault(language)
             val out = JSONObject().put("config", JSONObject()).put("state", JSONObject().put("login", "missing"))
             val few = sample().apply { for (key in listOf("resin", "realm", "expeditions")) getJSONObject("config").getJSONObject(key).put("on", false) }
-            val looks = listOf("usual" to look(sample()), "full" to look(sample(true)), "few" to look(few), "out" to look(out))
+            val looks = listOf("usual" to look(sample()), "full" to look(sample(true)), "few" to look(few), "out" to look(out)) +
+                PARTS.drop(1).map { "$it first" to look(sample(), parts = listOf(it) + (PARTS - it)) }
             for ((name, look) in looks) for (w in 40..420 step 19) for (h in 40..420 step 19) {
                 count++
                 draw(w.toFloat(), h.toFloat(), look, .5f).recycle()
@@ -94,6 +96,54 @@ class FaceTest {
         assertEquals("142", look(all).items.first().brief)
         config.put("uid", "2")
         assertEquals("7", look(all).items.first().brief)
+    }
+
+    @Test fun showsWhatTheWidgetIsToShow() {
+        Locale.setDefault(Locale.ENGLISH)
+        val all = sample()
+        all.getJSONObject("config").getJSONObject("realm").put("on", false)
+        fun keys(parts: List<String>?) = look(all, parts = parts).items.map { it.key }
+        assertEquals(PARTS - "realm", keys(null))
+        // its own choice and order, also of what the settings have switched off
+        assertEquals(listOf("bosses", "realm", "resin"), keys(listOf("bosses", "realm", "resin")))
+        val looks = Looks(context)
+        try {
+            assertEquals(null, looks.parts(-7))
+            looks.parts(-7, listOf("tasks", "resin"))
+            looks.style(-7, Style.DAY)
+            assertEquals(listOf("tasks", "resin") to Style.DAY, looks.parts(-7) to looks.style(-7))
+        } finally {
+            looks.forget(-7)
+        }
+        assertEquals(null to null, looks.parts(-7) to looks.style(-7))
+    }
+
+    @Test fun allColoursCanBeRead() {
+        fun c(rgb: Long) = Color(0xFF000000 or rgb)
+        val palettes = Style.entries.flatMap { listOf(palette(context, it, false), palette(context, it, true)) } + listOf(
+            // a real Galaxy theme, a dark one, and one that is hard to read
+            themed(c(0xCCDDFF), c(0xC2D2FF), c(0x252525), c(0x6072D7), c(0x3F54CC)),
+            themed(c(0x200A30), c(0x301245), c(0xFFFFFF), c(0x8060A0), c(0xE03D9B)),
+            themed(c(0x808080), c(0x8A8A8A), c(0x909090), c(0x808080), c(0x7777AA)),
+        )
+        for (p in palettes) for ((name, color) in listOf("bright" to p.bright, "soft" to p.soft, "blue" to p.blue, "jade" to p.jade, "gold" to p.gold, "red" to p.red, "violet" to p.violet)) {
+            for (under in listOf(p.back, p.card)) assertTrue("$name of $p: ${contrast(color, under)}", contrast(color, under) >= 4.5f)
+        }
+        val theme = palettes[palettes.size - 3]
+        assertTrue(!theme.dark && palettes[palettes.size - 2].dark)
+        val firsts = Bitmap.createBitmap(1000, 1040, Bitmap.Config.ARGB_8888)
+        PARTS.forEachIndexed { i, part ->
+            val one = draw(240f, 165f, look(sample(), parts = listOf(part) + (PARTS - part)), 2f)
+            Canvas(firsts).drawBitmap(one, 10f + i % 2 * 495, 10f + i / 2 * 345, null)
+        }
+        save(firsts, "firsts.png")
+        val sheet = Bitmap.createBitmap(1000, 1440, Bitmap.Config.ARGB_8888)
+        listOf(Day, Night, theme, palettes[palettes.size - 2]).forEachIndexed { i, p ->
+            val one = Bitmap.createBitmap(960, 330, Bitmap.Config.ARGB_8888)
+            Face(context, p).draw(one, 320f, 110f, look(sample(i % 2 == 1), colors = p))
+            Canvas(sheet).drawBitmap(one, 20f, 20f + i * 350, null)
+        }
+        save(sheet, "palettes.png")
     }
 
     @Test fun pictures() {

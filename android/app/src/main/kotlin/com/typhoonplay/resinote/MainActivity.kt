@@ -1,18 +1,17 @@
 package com.typhoonplay.resinote
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.graphics.Color
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +27,10 @@ import org.json.JSONObject
 class MainActivity : ComponentActivity() {
     private val store by lazy { Store(this) }
     private var all by mutableStateOf<JSONObject?>(null)
+    var style by mutableStateOf(Style.SYSTEM)
+        private set
+    var widgets by mutableStateOf<List<Int>>(emptyList())
+        private set
     private val ask = registerForActivityResult(RequestPermission()) {}
 
     /** The worker of this visit; it ends by itself when this is no longer the current one. */
@@ -35,16 +38,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // light icons on the dark background, whatever the theme of the phone
-        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        style = Looks(this).app
         setContent {
             LaunchedEffect(Unit) {
                 while (true) {
                     all = withContext(Dispatchers.IO) { store.read() }
+                    widgets = Widget.ids(this@MainActivity).toList()
                     delay(1000)
                 }
             }
-            Theme { Screen(all, this) }
+            Theme(style) { Screen(all, this) }
         }
     }
 
@@ -70,6 +73,22 @@ class MainActivity : ComponentActivity() {
     fun change(uid: String?, edit: JSONObject.() -> Unit) {
         store.change(uid, edit)
         all = store.read()
+    }
+
+    fun style(value: Style) {
+        style = value
+        Looks(this).app = value
+        thread { Widget.update(applicationContext) }
+    }
+
+    fun widget(id: Int) =
+        startActivity(Intent(this, WidgetActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+
+    val canAddWidget get() = AppWidgetManager.getInstance(this)?.isRequestPinAppWidgetSupported == true
+
+    /** The launcher asks the user where to put it. */
+    fun addWidget() {
+        AppWidgetManager.getInstance(this)?.requestPinAppWidget(ComponentName(this, Widget::class.java), null, null)
     }
 
     fun logIn() = startActivity(Intent(this, LoginActivity::class.java))

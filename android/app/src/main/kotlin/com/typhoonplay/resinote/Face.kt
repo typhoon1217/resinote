@@ -16,6 +16,8 @@ import org.json.JSONObject
 
 /** One value: `value` where there is room, `brief` where there is little. */
 class Item(
+    /** One of `PARTS` */
+    val key: String,
     val label: String,
     val short: String,
     val value: String,
@@ -27,8 +29,11 @@ class Item(
     /** Separate pieces of the bar, and how many of them are gold and how many coloured */
     val pieces: Triple<Int, Int, Int>? = null,
 ) {
-    /** Only the time, if there is one */
-    val time = Regex("\\d+:\\d+").find(hint)?.value ?: hint
+    /** Only the time, if there is one, where the hint is too long */
+    val time = Regex("\\d+:\\d+").find(hint)?.value ?: short
+
+    /** 1890 as 1.8k, for the smallest ring */
+    val least = brief.toIntOrNull()?.takeIf { it >= 1000 }?.let { "${it / 1000}.${it / 100 % 10}k" } ?: brief
 }
 
 /** What a widget shows: values, the first one large, or else a message. */
@@ -36,7 +41,14 @@ class Look(val items: List<Item>, val note: String, val message: String = "", va
     val said get() = if (items.isEmpty()) "$message $more" else items.joinToString { "${it.label} ${it.value} ${it.hint}" }
 }
 
-fun look(all: JSONObject?, busy: Boolean = false): Look {
+/** Those that are switched on in the settings of the account shown. */
+fun shownBySettings(all: JSONObject): List<String> {
+    val c = prefs(all.getJSONObject("config"), shown(all)?.getString("uid"))
+    return PARTS.filter { c.optJSONObject(it)?.getBoolean("on") ?: true }
+}
+
+/** `parts`: what this widget shows and in which order, also what the settings have switched off; null: as they have it. */
+fun look(all: JSONObject?, busy: Boolean = false, colors: Palette = Night, parts: List<String>? = null): Look {
     fun say(message: String, more: String) = Look(emptyList(), "", message, more)
     val state = all?.getJSONObject("state")
     if (state == null || state.getString("login") == "missing") {
@@ -50,18 +62,21 @@ fun look(all: JSONObject?, busy: Boolean = false): Look {
     val n = account?.optJSONObject("notes")
         ?: return say(if (busy) tr("Reading…", "읽는 중…") else tr("No data yet", "아직 정보 없음"), state.text("notes_problem") ?: account?.text("notes_problem") ?: tr("Tap to open", "눌러서 여세요"))
     val c = prefs(all.getJSONObject("config"), uid)
-    fun on(key: String) = c.getJSONObject(key).getBoolean("on")
+    val wanted = parts ?: shownBySettings(all)
+    fun on(key: String) = key in wanted
     val t = now()
-    val (gold, violet) = Gold.toArgb() to Violet.toArgb()
+    val (gold, violet) = colors.gold.toArgb() to colors.violet.toArgb()
+    val (blue, jade) = colors.blue.toArgb() to colors.jade.toArgb()
     val items = buildList {
         if (on("resin")) {
             val (most, at, resin) = Triple(n.getInt("resin_max"), n.getLong("resin_full_at"), resin(n))
             val ready = resin >= minOf(c.getInt("resin_at"), most)
             add(
                 Item(
+                    "resin",
                     tr("Original Resin", "오리지널 레진"), tr("Resin", "레진"), "$resin / $most", "$resin",
                     if (resin >= most) tr("Full", "가득 참") else clock(at) + tr(" full", " 가득 참"),
-                    if (ready) gold else Blue.toArgb(), resin.toFloat() / maxOf(most, 1), ready,
+                    if (ready) gold else blue, resin.toFloat() / maxOf(most, 1), ready,
                 ),
             )
         }
@@ -71,9 +86,10 @@ fun look(all: JSONObject?, busy: Boolean = false): Look {
             val coins = if (full) most else n.getInt("realm")
             add(
                 Item(
+                    "realm",
                     tr("Realm Currency", "선계 주화"), tr("Realm", "주화"), "$coins / $most", "$coins",
                     if (full) tr("Full", "가득 참") else clock(at) + tr(" full", " 가득 참"),
-                    if (full) gold else Jade.toArgb(), coins.toFloat() / maxOf(most, 1), full,
+                    if (full) gold else jade, coins.toFloat() / maxOf(most, 1), full,
                 ),
             )
         }
@@ -84,6 +100,7 @@ fun look(all: JSONObject?, busy: Boolean = false): Look {
             val most = maxOf(n.getInt("expeditions_max"), times.size)
             add(
                 Item(
+                    "expeditions",
                     tr("Expeditions", "탐사 파견"), tr("Exped.", "파견"), "$done / ${times.size} " + tr("back", "완료"), "$done/${times.size}",
                     if (last != null) clock(last) + tr(" all back", " 모두 완료") else if (times.isEmpty()) tr("Nobody is out", "파견 없음") else tr("All are back", "수령하세요"),
                     if (last == null) gold else violet, 0f, last == null, Triple(most, done, times.size - done),
@@ -96,6 +113,7 @@ fun look(all: JSONObject?, busy: Boolean = false): Look {
             val (days, hours) = (at - t) / 86400 to (at - t + 3599) / 3600
             add(
                 Item(
+                    "transformer",
                     tr("Transformer", "물질 변환기"), tr("Transf.", "변환기"), if (ready) tr("Ready", "사용 가능") else until(at),
                     if (ready) tr("Now", "가능") else if (days > 0) "$days" + tr("d", "일") else "$hours" + tr("h", "시간"),
                     if (ready) tr("Can be used now", "지금 쓸 수 있습니다") else clock(at),
@@ -103,29 +121,36 @@ fun look(all: JSONObject?, busy: Boolean = false): Look {
                 ),
             )
         }
-        val (done, most) = n.getInt("tasks") to n.getInt("tasks_max")
-        val claimed = n.getBoolean("tasks_claimed")
-        val reward = !claimed && done >= most
-        add(
-            Item(
-                tr("Commissions", "일일 의뢰"), tr("Daily", "의뢰"), "$done / $most", "$done/$most",
-                if (claimed) tr("Reward claimed", "보상 받음") else if (reward) tr("Get the reward", "보상을 받으세요") else tr("Not finished", "의뢰가 남음"),
-                if (reward) gold else Jade.toArgb(), done.toFloat() / maxOf(most, 1), reward,
-            ),
-        )
-        val (left, bosses) = n.getInt("bosses_left") to n.getInt("bosses_max")
-        add(
-            Item(
-                tr("Weekly Bosses", "주간 보스"), tr("Bosses", "보스"), "$left / $bosses", "$left/$bosses",
-                tr("half price left", "반값 남음"), Blue.toArgb(), left.toFloat() / maxOf(bosses, 1),
-            ),
-        )
-    }
+        if (on("tasks")) {
+            val (done, most) = n.getInt("tasks") to n.getInt("tasks_max")
+            val claimed = n.getBoolean("tasks_claimed")
+            val reward = !claimed && done >= most
+            add(
+                Item(
+                    "tasks",
+                    tr("Commissions", "일일 의뢰"), tr("Daily", "의뢰"), "$done / $most", "$done/$most",
+                    if (claimed) tr("Reward claimed", "보상 받음") else if (reward) tr("Get the reward", "보상을 받으세요") else tr("Not finished", "의뢰가 남음"),
+                    if (reward) gold else jade, done.toFloat() / maxOf(most, 1), reward,
+                ),
+            )
+        }
+        if (on("bosses")) {
+            val (left, bosses) = n.getInt("bosses_left") to n.getInt("bosses_max")
+            add(
+                Item(
+                    "bosses",
+                    tr("Weekly Bosses", "주간 보스"), tr("Boss", "보스"), "$left / $bosses", "$left/$bosses",
+                    tr("half price left", "반값 남음"), blue, left.toFloat() / maxOf(bosses, 1),
+                ),
+            )
+        }
+    }.sortedBy { wanted.indexOf(it.key) }
+    if (items.isEmpty()) return say(tr("Nothing to show", "표시할 항목 없음"), tr("Choose in the widget's settings", "위젯 설정에서 고르세요"))
     return Look(items, if (busy) tr("Updating…", "갱신 중…") else clock(n.getLong("at")) + tr(" read", " 갱신"))
 }
 
 /** Draws a `Look` into any size; everything here is in dp. */
-class Face(context: Context) {
+class Face(context: Context, private val colors: Palette = Night) {
     private val regular = context.resources.getFont(R.font.pretendard_regular)
     private val bold = context.resources.getFont(R.font.pretendard_semibold)
     private val corner = if (Build.VERSION.SDK_INT < 31) 22f else context.resources.run {
@@ -142,9 +167,9 @@ class Face(context: Context) {
     /** The strong words that did not fit even so */
     val cut = mutableListOf<String>()
 
-    private val white = Bright.toArgb()
-    private val soft = Soft.toArgb()
-    private val line = Line.toArgb()
+    private val white = colors.bright.toArgb()
+    private val soft = colors.soft.toArgb()
+    private val line = colors.line.toArgb()
 
     /** `less` is said instead where `text` would become too small */
     private class Words(val text: String, val size: Float, val color: Int, val strong: Boolean = false, val less: String = text)
@@ -157,10 +182,10 @@ class Face(context: Context) {
         canvas.scale(picture.width / w, picture.height / h)
         val round = minOf(corner, minOf(w, h) / 2)
         val whole = RectF(0f, 0f, w, h)
-        fill.shader = LinearGradient(0f, 0f, w * .4f, h, 0xFF232A3C.toInt(), Back.toArgb(), Shader.TileMode.CLAMP)
+        fill.shader = LinearGradient(0f, 0f, w * .4f, h, colors.top.toArgb(), colors.back.toArgb(), Shader.TileMode.CLAMP)
         canvas.drawRoundRect(whole, round, round, fill)
         fill.shader = null
-        stroke.color = 0x1FFFFFFF
+        stroke.color = colors.bright.copy(alpha = .12f).toArgb()
         stroke.strokeWidth = 1f
         canvas.drawRoundRect(RectF(.5f, .5f, w - .5f, h - .5f), round, round, stroke)
 
@@ -267,21 +292,32 @@ class Face(context: Context) {
         val arc = RectF(r).apply { inset(thick / 2, thick / 2) }
         stroke.strokeWidth = thick
         stroke.color = line
-        canvas.drawArc(arc, 0f, 360f, false, stroke)
-        stroke.color = item.color
-        if (item.part > 0) canvas.drawArc(arc, -90f, 360 * item.part.coerceIn(0f, 1f), false, stroke)
+        val (count, done, out) = item.pieces ?: Triple(0, 0, 0)
+        // room for the round ends of two pieces, and a little more
+        val gap = Math.toDegrees(1.6 * thick / (arc.width() / 2)).toFloat()
+        if (count > 1 && gap < 300f / count) {
+            repeat(count) {
+                stroke.color = piece(it, done, out)
+                canvas.drawArc(arc, -90f + it * 360f / count + gap / 2, 360f / count - gap, false, stroke)
+            }
+        } else {
+            canvas.drawArc(arc, 0f, 360f, false, stroke)
+            stroke.color = item.color
+            val part = if (count > 0) done.toFloat() / count else item.part
+            if (part > 0) canvas.drawArc(arc, -90f, 360 * part.coerceIn(0f, 1f), false, stroke)
+        }
         // the square that fits into the circle, a little wider than high
         val inside = RectF(r).apply { inset(thick + d * .09f, thick + d * .14f) }
         val below = buildList {
-            if (d >= 64) add(Words(if (d >= 100) item.value.substringAfter('/', "").trim().let { "/ $it" } else item.short, d * .115f, soft))
+            if (d >= 64) add(Words(if (d >= 100 && '/' in item.value && '/' !in item.brief) "/ " + item.value.substringAfter('/').trim() else item.short, d * .115f, soft))
             if (hint && d >= 104) add(Words(item.hint, d * .095f, soft))
         }
-        lines(inside, listOf(Words(item.brief, d * .3f, if (item.ready) item.color else white, true)) + below, true)
+        lines(inside, listOf(Words(item.brief, d * .3f, if (item.ready) item.color else white, true, item.least)) + below, true)
     }
 
     private fun card(r: RectF, item: Item) {
         val round = minOf(12f, r.height() / 3)
-        fill.color = if (item.ready) 0x1FEEC06A else 0x12FFFFFF
+        fill.color = (if (item.ready) colors.gold.copy(alpha = .12f) else colors.bright.copy(alpha = .07f)).toArgb()
         canvas.drawRoundRect(r, round, round, fill)
     }
 
@@ -327,10 +363,13 @@ class Face(context: Context) {
         val (count, done, out) = pieces
         val each = (r.width() + 3) / maxOf(count, 1)
         repeat(count) {
-            val color = if (it < done) Gold.toArgb() else if (it < done + out) Violet.toArgb() else line
+            val color = piece(it, done, out)
             piece(r.left + it * each, r.left + (it + 1) * each - 3, color)
         }
     }
+
+    private fun piece(i: Int, done: Int, out: Int) =
+        if (i < done) colors.gold.toArgb() else if (i < done + out) colors.violet.toArgb() else line
 
     private fun refresh(at: PointF) {
         stroke.color = soft
@@ -353,7 +392,7 @@ class Face(context: Context) {
         val sized = few.map { long ->
             val most = minOf(long.size, r.height() / space)
             use(long, most)
-            val word = if (pen.measureText(long.text) * .72f <= r.width()) long else Words(long.less, long.size, long.color, long.strong)
+            val word = if (pen.measureText(long.text) * maxOf(.72f, minOf(7f / pen.textSize, 1f)) <= r.width()) long else Words(long.less, long.size, long.color, long.strong)
             word to fit(word, r.width(), most)
         }
         var y = r.centerY() - sized.sumOf { (it.second * space).toDouble() }.toFloat() / 2
