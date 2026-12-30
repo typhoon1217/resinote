@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=resinote
+GenericName=Genshin Impact companion
+GenericName[ko]=원신 레진·리딤코드 도우미
+Comment=Resin, expeditions and automatic promo codes (unofficial)
+Comment[ko]=레진, 파견, 변환기 확인과 리딤코드 자동 신청 (비공식)
+Exec="@BIN@"
+Icon=resinote
+Categories=Utility;
+Keywords=genshin;resin;hoyolab;원신;레진;리딤코드;
+StartupWMClass=resinote
+Terminal=false

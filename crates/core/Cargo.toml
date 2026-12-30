@@ -1,0 +1,15 @@
+[package]
+name = "resinote-core"
+version.workspace = true
+edition.workspace = true
+description = "HoYoLAB notes, promo codes and automatic redemption; no UI and no platform code"
+
+[dependencies]
+fastrand = "2"
+jiff = "1"
+md-5 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# ring instead of the default aws-lc, which is hard to cross-compile
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3", default-features = false, features = ["gzip", "json", "rustls-no-provider", "rustls-webpki-roots"] }

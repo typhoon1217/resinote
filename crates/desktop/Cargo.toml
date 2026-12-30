@@ -1,0 +1,26 @@
+[package]
+name = "resinote"
+version.workspace = true
+edition.workspace = true
+description = "Resin, expeditions and automatic promo codes for Genshin Impact (unofficial)"
+
+[dependencies]
+resinote-core = { path = "../core" }
+directories = "6"
+jiff = "1"
+serde_json = "1"
+sys-locale = "0.3"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[target.'cfg(windows)'.dependencies]
+gpui = { version = "0.3", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "0.3", default-features = false, features = ["font-kit"] }
+keyring = { version = "3", features = ["windows-native"] }
+notify-rust = "4"
+winreg = "0.55"
+
+[target.'cfg(not(windows))'.dependencies]
+gpui = { version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+notify-rust = "4"

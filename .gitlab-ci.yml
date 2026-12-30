@@ -1,0 +1,83 @@
+# Builds the Linux, Windows and Android packages. Every job runs in a Docker container on a Linux
+# runner; the scripts in ci/ do the work and can be run by hand (see README.md).
+#
+# Push to the default branch or open a merge request: packages as job artifacts.
+# Push a tag v<version of Cargo.toml>: also a GitLab release with the packages.
+
+stages: [check, build, release]
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+variables:
+  CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
+  CI_CACHE: $CI_PROJECT_DIR/.ci-cache
+  DEBIAN_FRONTEND: noninteractive
+  GIT_DEPTH: "1"
+
+.rust:
+  image: rust:1-trixie
+  interruptible: true
+  cache:
+    key: $CI_JOB_NAME
+    paths:
+      - .cargo-home/registry/index
+      - .cargo-home/registry/cache
+
+test:
+  extends: .rust
+  stage: check
+  script:
+    - rustup component add clippy
+    - cargo test --locked -p resinote-core
+    - cargo clippy --locked -p resinote-core -p resinote-android --all-targets -- -D warnings
+
+.package:
+  extends: .rust
+  stage: build
+  timeout: 90 minutes
+  artifacts:
+    name: $CI_JOB_NAME-$CI_COMMIT_REF_SLUG
+    paths: [dist/]
+    expire_in: 30 days
+
+linux:
+  extends: .package
+  # an older Debian, so that the program also runs on older systems
+  image: rust:1-bookworm
+  script: ci/linux.sh
+
+windows:
+  extends: .package
+  cache:
+    key: $CI_JOB_NAME
+    paths:
+      - .cargo-home/registry/index
+      - .cargo-home/registry/cache
+      - .ci-cache
+  script: ci/windows.sh
+
+android:
+  extends: .package
+  variables:
+    # larger than what a cache is good for
+    ANDROID_SDK_DIR: /opt/android-sdk
+  cache:
+    key: $CI_JOB_NAME
+    paths:
+      - .cargo-home/registry/index
+      - .cargo-home/registry/cache
+      - .ci-cache
+  script: ci/android.sh
+
+release:
+  stage: release
+  image: python:3-slim
+  needs: [test, linux, windows, android]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d/
+  script: python3 ci/release.py
