@@ -1,5 +1,10 @@
 package com.typhoonplay.resinote
 
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -27,19 +33,29 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -55,16 +71,17 @@ import java.time.format.DateTimeFormatter
 import org.json.JSONArray
 import org.json.JSONObject
 
-val Back = Color(0xFF11131A)
-val Card = Color(0xFF1A1D27)
-val Line = Color(0xFF282D3B)
-val Soft = Color(0xFFA3AABD)
-val Bright = Color(0xFFEEF0F6)
-val Blue = Color(0xFF6CB2FF)
-val Jade = Color(0xFF5FD0A2)
-val Gold = Color(0xFFEEC06A)
-val Red = Color(0xFFF28585)
-val Violet = Color(0xFFB79CF5)
+private val Colors = staticCompositionLocalOf { Night }
+val Back @Composable get() = Colors.current.back
+val Card @Composable get() = Colors.current.card
+val Line @Composable get() = Colors.current.line
+val Soft @Composable get() = Colors.current.soft
+val Bright @Composable get() = Colors.current.bright
+val Blue @Composable get() = Colors.current.blue
+val Jade @Composable get() = Colors.current.jade
+val Gold @Composable get() = Colors.current.gold
+val Red @Composable get() = Colors.current.red
+val Violet @Composable get() = Colors.current.violet
 private val Round = RoundedCornerShape(16.dp)
 private val Pretendard = FontFamily(
     Font(R.font.pretendard_regular, FontWeight.Normal),
@@ -72,12 +89,25 @@ private val Pretendard = FontFamily(
 )
 
 @Composable
-fun Theme(content: @Composable () -> Unit) {
-    val colors = darkColorScheme(primary = Blue, background = Back, surface = Card, onSurface = Bright, onBackground = Bright)
+fun Theme(style: Style, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    // read again when the phone changes its theme
+    val now = LocalConfiguration.current
+    val p = remember(style, now) { palette(context, style) }
+    val activity = LocalActivity.current as? ComponentActivity
+    LaunchedEffect(p.dark) {
+        val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { p.dark }
+        activity?.enableEdgeToEdge(bars, bars)
+    }
+    val colors = (if (p.dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = p.blue, onPrimary = p.back, background = p.back, surface = p.card, onSurface = p.bright, onBackground = p.bright,
+        surfaceContainerHighest = p.line, outline = p.soft,
+    )
     MaterialTheme(colors, typography = Typography()) {
         CompositionLocalProvider(
+            Colors provides p,
             LocalTextStyle provides TextStyle(fontFamily = Pretendard, fontSize = 15.sp, lineHeight = 21.sp),
-            LocalContentColor provides Bright,
+            LocalContentColor provides p.bright,
             content = content,
         )
     }
@@ -152,6 +182,7 @@ private fun reward(text: String): String {
 /** Mirrors `judge` in crates/desktop/src/view.rs */
 private class Verdict(val group: Int, val label: String, val color: Color, val why: String = "")
 
+@Composable
 private fun judge(offer: JSONObject, tried: JSONObject?, region: String?): Verdict {
     val codes = offer.getJSONArray("codes").strings()
     val attempts = codes.map { tried?.optJSONObject(it) }
@@ -188,6 +219,7 @@ fun Small(text: String, modifier: Modifier = Modifier, color: Color = Soft, alig
 @Composable
 private fun Strong(text: String, color: Color = Bright) = Text(text, color = color, fontWeight = FontWeight.SemiBold)
 
+@Composable
 private fun Modifier.card(edge: Color = Line) = clip(Round).background(Card).border(1.dp, edge, Round)
 
 @Composable
@@ -200,7 +232,7 @@ private fun Bar(part: Float, color: Color, high: Int = 6) {
 
 @Composable
 private fun Warning(text: String) {
-    Text(text, Modifier.fillMaxWidth().clip(Round).background(Color(0xFF33222A)).padding(16.dp), color = Red)
+    Text(text, Modifier.fillMaxWidth().clip(Round).background(lerp(Card, Red, .14f)).padding(16.dp), color = Red)
 }
 
 @Composable
@@ -213,7 +245,8 @@ private fun Press(text: String, main: Boolean = false, act: () -> Unit) {
 
 @Composable
 private fun <T> Choice(now: T, all: List<Pair<T, String>>, pick: (T) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Back).padding(3.dp)) {
+    // several rows where there is no room for one
+    FlowRow(Modifier.clip(RoundedCornerShape(12.dp)).background(Back).padding(3.dp)) {
         for ((value, label) in all) {
             val on = value == now
             Box(
@@ -302,7 +335,7 @@ private fun Accounts(roles: List<JSONObject>, chosen: JSONObject?, app: MainActi
                 else -> ""
             }
             Column(
-                Modifier.clip(Round).background(if (on) Color(0xFF1D2A3D) else Card).border(1.dp, if (on) Blue else Line, Round)
+                Modifier.clip(Round).background(if (on) lerp(Card, Blue, .12f) else Card).border(1.dp, if (on) Blue else Line, Round)
                     .clickable { app.change { put("uid", r.getString("uid")) } }.padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Strong(r.getString("nickname"))
@@ -338,7 +371,7 @@ private fun Login(app: MainActivity) {
 @Composable
 private fun RowScope.Tile(title: String, value: String, hint: String, ready: Boolean, foot: @Composable () -> Unit = {}) {
     Column(
-        Modifier.weight(1f).fillMaxHeight().card(if (ready) Color(0xFF6B5A35) else Line).padding(16.dp),
+        Modifier.weight(1f).fillMaxHeight().card(if (ready) lerp(Card, Gold, .4f) else Line).padding(16.dp),
         Arrangement.spacedBy(4.dp),
     ) {
         Small(title)
@@ -560,6 +593,28 @@ private fun ColumnScope.Settings(
         val on = c.getBoolean("notify")
         Toggle(tr("Show notifications", "알림 받기"), "", on, if (on) choice else null) { app.change(uid) { put("notify", it) } }
     }
+    Heading(tr("Look", "화면"))
+    Column(Modifier.fillMaxWidth().card().padding(18.dp), Arrangement.spacedBy(8.dp)) { Styles(app.style, false) { app.style(it ?: Style.SYSTEM) } }
+    Heading(tr("Home screen widgets", "홈 화면 위젯"))
+    Column(Modifier.fillMaxWidth().card()) {
+        val widgets = app.widgets
+        widgets.forEachIndexed { i, id ->
+            if (i > 0) HorizontalDivider(color = Line)
+            Row(
+                Modifier.fillMaxWidth().clickable { app.widget(id) }.padding(18.dp),
+                Arrangement.SpaceBetween, Alignment.CenterVertically,
+            ) {
+                Text(tr("Widget", "위젯") + if (widgets.size > 1) " ${i + 1}" else "")
+                Small(tr("What it shows, colours", "표시할 항목과 색") + "  ›")
+            }
+        }
+        if (widgets.isEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Small(tr("None on the home screen yet", "아직 홈 화면에 위젯이 없습니다"), Modifier.weight(1f))
+                if (app.canAddWidget) Press(tr("Add", "추가"), act = app::addWidget)
+            }
+        }
+    }
     Heading(tr("HoYoLAB account", "HoYoLAB 계정"), if (roles.size > 1) tr("the same for all accounts", "모든 계정에 공통") else "")
     Column(Modifier.fillMaxWidth().card()) {
         val last = s.text("check_in_problem") ?: s.text("checked_in")?.let { tr("Last: ", "마지막 출석: ") + it } ?: tr("Once a day", "하루 한 번")
@@ -572,4 +627,69 @@ private fun ColumnScope.Settings(
         }
     }
     Small(tr("Unofficial fan-made tool, not affiliated with HoYoverse.", "비공식 팬 제작 도구이며 HoYoverse와 관련이 없습니다."))
+}
+
+@Composable
+private fun Styles(now: Style?, widget: Boolean, pick: (Style?) -> Unit) {
+    val all = listOf(
+        Style.SYSTEM to tr("Automatic", "자동"), Style.DAY to tr("Light", "라이트"), Style.NIGHT to tr("Dark", "다크"),
+        Style.PHONE to tr("Phone theme", "휴대폰 테마"),
+    )
+    Choice(now, (if (widget) listOf(null to tr("As the app", "앱과 같게")) else emptyList()) + all, pick)
+    Small(
+        when (now) {
+            null -> tr("Follows the look of the app.", "앱의 화면 설정을 따릅니다.")
+            Style.SYSTEM -> tr("Light or dark, as the phone is.", "휴대폰의 다크 모드를 따라 바뀝니다.")
+            Style.PHONE -> tr(
+                "The colours of the Galaxy theme, or else those from the wallpaper (Android 12 or later).",
+                "적용한 갤럭시 테마의 색을 씁니다. 테마가 없으면 배경화면 색을 씁니다 (Android 12 이상).",
+            )
+            else -> tr("Always the same.", "항상 이 색을 씁니다.")
+        },
+    )
+}
+
+// ---- settings of a widget ----
+
+@Composable
+fun WidgetScreen(app: WidgetActivity) {
+    val shown = app.shownParts()
+    Column(Modifier.fillMaxSize().background(Back).safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text(tr("Widget", "위젯 설정"), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Press(tr("Done", "완료"), true, app::finish)
+            }
+            val picture = app.preview(320, 160).asImageBitmap()
+            Image(picture, tr("Preview", "미리보기"), Modifier.fillMaxWidth().padding(vertical = 8.dp).height(160.dp))
+            Heading(tr("What to show", "표시할 항목"), tr("the first one is large", "맨 위 항목이 크게 나옵니다"))
+            Column(Modifier.fillMaxWidth().card()) {
+                (shown + (PARTS - shown.toSet())).forEachIndexed { i, part ->
+                    if (i > 0) HorizontalDivider(color = Line)
+                    val on = part in shown
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(partName(part), Modifier.weight(1f), color = if (on) Bright else Soft)
+                        if (on && i > 0) {
+                            val up = tr("Move up", "위로 옮기기") + ": " + partName(part)
+                            Text(
+                                "↑",
+                                Modifier.clip(RoundedCornerShape(12.dp)).semantics { contentDescription = up }.clickable {
+                                    app.parts(shown.toMutableList().apply { add(i - 1, removeAt(i)) })
+                                }.padding(horizontal = 16.dp, vertical = 10.dp),
+                                color = Blue, fontSize = 18.sp,
+                            )
+                        }
+                        // the last one stays: an empty widget is of no use
+                        Switch(on, { app.parts(if (it) shown + part else shown - part) }, enabled = !on || shown.size > 1)
+                    }
+                }
+            }
+            Small(tr("What does not fit is left out from the end, so make the widget larger to see more.", "위젯이 작으면 아래 항목부터 빠집니다. 더 보려면 위젯을 키우세요."))
+            Heading(tr("Colours", "색"))
+            Column(Modifier.fillMaxWidth().card().padding(18.dp), Arrangement.spacedBy(8.dp)) { Styles(app.style, true, app::style) }
+        }
+    }
 }

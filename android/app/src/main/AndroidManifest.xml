@@ -3,6 +3,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- where the colours of a Galaxy theme are read from, see Palette.kt -->
+    <queries>
+        <package android:name="com.android.settings" />
+    </queries>
+
     <!-- the login must not end up in a backup -->
     <application
         android:name=".App"
@@ -24,6 +29,16 @@
         <activity
             android:name=".LoginActivity"
             android:exported="false" />
+        <!-- the launcher opens it -->
+        <activity
+            android:name=".WidgetActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <receiver
             android:name=".Widget"
             android:exported="false">
