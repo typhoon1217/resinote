@@ -23,6 +23,8 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 env:
   DEBIAN_FRONTEND: noninteractive
+  # the button in the desktop app
+  RESINOTE_TIP_URL: https://github.com/typhoon1217/resinote/blob/main/docs/SUPPORT.md
 
 jobs:
   test:

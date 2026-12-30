@@ -39,7 +39,7 @@ impl Platform for &Host {
                 Ok(Cookies::parse(&text))
             }
             0 => Ok(None),
-            _ => Err("The stored login cannot be read".into()),
+            _ => Err(self.lang().tr("The stored login cannot be read", "저장된 로그인 정보를 읽을 수 없습니다").into()),
         }
     }
 

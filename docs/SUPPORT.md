@@ -1,11 +1,13 @@
 # ☕ Support resinote
 
-Ways to give are being set up and will be listed here. resinote is free, and giving unlocks nothing.
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/typhoon1217)
 
-**한국어** 후원 방법을 준비하고 있으며 이 페이지에 안내할 예정입니다. resinote는 무료이고, 후원해도 추가 기능이 열리지는 않습니다.
+**English** Give any amount, once or monthly, on [GitHub Sponsors](https://github.com/sponsors/typhoon1217) (GitHub account needed). resinote is free, and giving unlocks nothing.
 
-**日本語** 支援方法は準備中で、このページに掲載します。resinoteは無料で、支援による追加機能はありません。
+**한국어** [GitHub Sponsors](https://github.com/sponsors/typhoon1217)에서 원하는 금액을 한 번 또는 매달 후원할 수 있습니다 (GitHub 계정 필요). resinote는 무료이고, 후원해도 추가 기능이 열리지는 않습니다.
 
-**简体中文** 赞助方式正在准备中，将在此页面公布。resinote 是免费的，赞助不会解锁任何额外功能。
+**日本語** [GitHub Sponsors](https://github.com/sponsors/typhoon1217)で、好きな金額を1回または毎月支援できます（GitHubアカウントが必要）。resinoteは無料で、支援による追加機能はありません。
 
-**繁體中文** 贊助方式正在準備中，將在此頁面公布。resinote 是免費的，贊助不會解鎖任何額外功能。
+**简体中文** 可在 [GitHub Sponsors](https://github.com/sponsors/typhoon1217) 以任意金额单次或每月赞助（需要 GitHub 账号）。resinote 是免费的，赞助不会解锁任何额外功能。
+
+**繁體中文** 可在 [GitHub Sponsors](https://github.com/sponsors/typhoon1217) 以任意金額單次或每月贊助（需要 GitHub 帳號）。resinote 是免費的，贊助不會解鎖任何額外功能。
