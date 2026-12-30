@@ -10,7 +10,7 @@ use resinote_core::api::{Notes, Role};
 use resinote_core::codes::Offer;
 use resinote_core::now;
 use resinote_core::redeem::{Attempts, Outcome};
-use resinote_core::state::{Config, Login, Watch};
+use resinote_core::state::{Account, Login, Prefs, Watch};
 use std::sync::atomic::Ordering;
 
 const BACK: u32 = 0x11131a;
@@ -25,7 +25,7 @@ const GOLD: u32 = 0xeec06a;
 const RED: u32 = 0xf28585;
 const VIOLET: u32 = 0xb79cf5;
 
-type Pick = fn(&mut Config) -> &mut Watch;
+type Pick = fn(&mut Prefs) -> &mut Watch;
 
 fn until(at: i64) -> String {
     let minutes = (at - now() + 59).max(0) / 60;
@@ -146,9 +146,17 @@ fn judge(o: &Offer, tried: &Attempts, region: Option<&str>, today: &str) -> Verd
 
 impl Main {
     /// The account just clicked, also before the worker has followed
-    fn chosen(&self) -> Option<&Role> {
+    pub fn chosen(&self) -> Option<&Role> {
         let of = |uid: Option<&String>| self.state.roles.iter().find(|r| Some(&r.uid) == uid);
         of(self.config.uid.as_ref()).or(of(self.state.uid.as_ref()))
+    }
+
+    fn prefs(&self) -> &Prefs {
+        self.config.prefs(self.chosen().map(|r| r.uid.as_str()))
+    }
+
+    fn account(&self) -> Option<&Account> {
+        self.state.accounts.get(&self.chosen()?.uid)
     }
 
     fn judged(&self) -> Vec<(&Offer, Verdict)> {
@@ -305,7 +313,7 @@ impl Main {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .children(self.state.notes.as_ref().map(|n| small(ago(n.at))))
+                            .children(self.account().and_then(|a| a.notes.as_ref()).map(|n| small(ago(n.at))))
                             .child(self.button("refresh", tr("Refresh", "새로고침"), false, cx, |m, cx| {
                                 m.set(cx, |c| c.refresh += 1)
                             })),
@@ -399,7 +407,7 @@ impl Main {
     fn resin(&self, n: &Notes) -> AnyElement {
         let resin = n.resin_now(now());
         let full = resin >= n.resin_max;
-        let color = if full || resin >= self.config.resin_at { GOLD } else { BLUE };
+        let color = if full || resin >= self.prefs().resin_at { GOLD } else { BLUE };
         let when = if full {
             div().text_color(rgb(GOLD)).child(tr("Full", "가득 찼습니다"))
         } else {
@@ -464,7 +472,7 @@ impl Main {
     }
 
     fn tiles(&self, n: &Notes) -> Vec<AnyElement> {
-        let (t, c, mut tiles) = (now(), &self.config, Vec::new());
+        let (t, c, mut tiles) = (now(), self.prefs(), Vec::new());
         if c.realm.on {
             let full = n.realm_max > 0 && t >= n.realm_full_at;
             let coins = if full { n.realm_max } else { n.realm };
@@ -524,14 +532,15 @@ impl Main {
     }
 
     fn page_now(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let s = &self.state;
-        let mut page: Vec<AnyElement> = s.notes_problem.clone().map(warning).into_iter().collect();
+        let (s, account) = (&self.state, self.account());
+        // of the login, or else of this account
+        let problem = s.notes_problem.as_ref().or(account.and_then(|a| a.notes_problem.as_ref()));
+        let mut page: Vec<AnyElement> = problem.cloned().map(warning).into_iter().collect();
         if s.login != Login::Good {
             page.push(self.login(cx));
         }
-        let same = self.chosen().map(|r| &r.uid) == s.uid.as_ref();
-        if let Some(n) = s.notes.as_ref().filter(|_| same) {
-            if self.config.resin.on {
+        if let Some(n) = account.and_then(|a| a.notes.as_ref()) {
+            if self.prefs().resin.on {
                 page.push(self.resin(n));
             }
             page.push(div().flex().flex_wrap().gap_3().children(self.tiles(n)).into_any_element());
@@ -563,13 +572,13 @@ impl Main {
                     ))
                     .into_any_element(),
             );
-        } else if s.login == Login::Good && self.config.notes_every().is_none() {
+        } else if s.login == Login::Good && self.prefs().notes_every().is_none() {
             page.push(warning(tr("Everything is switched off in the settings.", "설정에서 모든 항목이 꺼져 있습니다.")));
-        } else if s.login == Login::Good && s.notes_problem.is_none() {
+        } else if s.login == Login::Good && problem.is_none() {
             page.push(card().p_6().child(small(tr("Reading from HoYoLAB…", "HoYoLAB에서 읽는 중…"))).into_any_element());
         }
         let count = |g: usize| self.judged().iter().filter(|(_, v)| v.group == g).count();
-        let codes = if self.config.codes.on {
+        let codes = if self.prefs().codes.on {
             let waiting = count(0);
             if waiting > 0 {
                 format!("{waiting}{}", tr(" waiting", "개 신청 대기"))
@@ -657,9 +666,10 @@ impl Main {
     }
 
     fn page_codes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (s, watch) = (&self.state, self.config.codes);
+        let (s, watch) = (&self.state, self.prefs().codes);
         let mut page = Vec::new();
-        page.extend(s.redeem_problem.clone().map(warning));
+        let problem = s.redeem_problem.as_ref().or(self.account().and_then(|a| a.redeem_problem.as_ref()));
+        page.extend(problem.cloned().map(warning));
         page.extend(s.offers_problem.clone().map(|e| {
             warning(format!("{} {e}", tr("The code lists cannot be read:", "코드 목록을 읽지 못했습니다:")))
         }));
@@ -717,7 +727,7 @@ impl Main {
         pick: Pick,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let watch = *pick(&mut self.config.clone());
+        let watch = *pick(&mut self.prefs().clone());
         let mut every: Vec<i64> = vec![10, 30, 60, 180];
         // as written in the file by hand
         if !every.contains(&watch.every) {
@@ -726,7 +736,7 @@ impl Main {
         }
         let label = |m: i64| if m % 60 == 0 { format!("{}{}", m / 60, tr(" h", "시간")) } else { format!("{m}{}", tr(" min", "분")) };
         let every = every.into_iter().map(|m| (m, label(m).into())).collect();
-        let every = self.choice(id, Some(watch.every), every, cx, move |m, v, cx| m.set(cx, |c| pick(c).every = v));
+        let every = self.choice(id, Some(watch.every), every, cx, move |m, v, cx| m.set_prefs(cx, |c| pick(c).every = v));
         let control = div()
             .flex()
             .items_center()
@@ -734,14 +744,14 @@ impl Main {
             // off: there is nothing to choose
             .when(watch.on, |d| d.child(every))
             .child(self.switch(SharedString::from(format!("{id}-on")), watch.on, cx, move |m, on, cx| {
-                m.set(cx, |c| pick(c).on = on)
+                m.set_prefs(cx, |c| pick(c).on = on)
             }))
             .into_any_element();
         self.row(id == "codes" || id == "resin", title, hint, control)
     }
 
     fn page_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let c = &self.config;
+        let c = self.prefs();
         let codes = self.watch(
             (
                 "codes",
@@ -758,7 +768,7 @@ impl Main {
                 Some(day) => format!("{} {day}", tr("Last:", "마지막 출석:")),
                 None => tr("Once a day", "하루 한 번").into(),
             }),
-            self.switch("check-in", c.auto_check_in, cx, |m, on, cx| m.set(cx, |c| c.auto_check_in = on)),
+            self.switch("check-in", self.config.auto_check_in, cx, |m, on, cx| m.set(cx, |c| c.auto_check_in = on)),
         );
         let items: [((&'static str, &'static str, &'static str), Pick); 4] = [
             (("resin", tr("Original Resin", "오리지널 레진"), ""), |c| &mut c.resin),
@@ -768,10 +778,11 @@ impl Main {
         ];
         let items: Vec<AnyElement> = items.into_iter().map(|(what, pick)| self.watch(what, pick, cx)).collect();
         let at = [120, 160, 180, 200].map(|n| (n, SharedString::from(n.to_string()))).to_vec();
-        let at = self.choice("resin-at", Some(c.resin_at), at, cx, |m, v, cx| m.set(cx, |c| c.resin_at = v));
+        let at = self.choice("resin-at", Some(c.resin_at), at, cx, |m, v, cx| m.set_prefs(cx, |c| c.resin_at = v));
+        let several = self.state.roles.len() > 1;
         let mut page = vec![
             heading(tr("Automatic", "자동 실행"), ""),
-            card().child(codes).child(check_in).into_any_element(),
+            card().child(codes).into_any_element(),
             heading(tr("What to watch", "확인할 항목"), tr("off: hidden, and no notification", "끄면 현황과 알림에서 빠집니다")),
             card().children(items).into_any_element(),
             small(tr(
@@ -785,22 +796,24 @@ impl Main {
                     true,
                     tr("Show notifications", "알림 받기"),
                     tr("For what is switched on above, and redeemed codes", "위에서 켠 항목과 코드 신청 결과"),
-                    self.switch("notify", c.notify, cx, |m, on, cx| m.set(cx, |c| c.notify = on)),
+                    self.switch("notify", c.notify, cx, |m, on, cx| m.set_prefs(cx, |c| c.notify = on)),
                 ))
                 .when(c.notify && c.resin.on, |d| {
                     d.child(self.row(false, tr("When resin reaches", "레진이 이만큼 차면"), "", at))
                 })
                 .into_any_element(),
-            heading(tr("App", "앱"), ""),
+            heading(tr("App", "앱"), if several { tr("the same for all accounts", "모든 계정에 공통") } else { "" }),
         ];
         let mut app = card().child(self.row(
             true,
             tr("Keep working when closed", "창을 닫아도 계속 실행"),
             tr("Also starts with the computer", "컴퓨터를 켤 때도 함께 시작합니다"),
-            self.switch("background", c.background, cx, Self::set_background),
+            self.switch("background", self.config.background, cx, Self::set_background),
         ));
+        app = app.child(check_in);
         if self.state.login != Login::Missing {
-            let who = self.chosen().map(|r| format!("{} · UID {}", r.nickname, r.uid)).unwrap_or_default();
+            let who: Vec<_> = self.state.roles.iter().map(|r| format!("{} · UID {}", r.nickname, r.uid)).collect();
+            let who = who.join("\n");
             let out = self.button("logout", tr("Log out", "로그아웃"), false, cx, Self::log_out);
             app = app.child(self.row(false, tr("HoYoLAB account", "HoYoLAB 계정"), who, out));
             let copied = self.copied.as_deref() == Some(LOGIN_COPIED);
@@ -841,7 +854,7 @@ impl Main {
 impl Render for Main {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut page: Vec<AnyElement> = self.problem.clone().map(warning).into_iter().collect();
-        if self.state.roles.len() > 1 && self.tab != Tab::Settings {
+        if self.state.roles.len() > 1 {
             page.push(self.accounts(cx));
         }
         page.extend(match self.tab {

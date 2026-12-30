@@ -85,9 +85,9 @@ fun Theme(content: @Composable () -> Unit) {
 
 // ---- values ----
 
-private fun now() = System.currentTimeMillis() / 1000
+fun now() = System.currentTimeMillis() / 1000
 
-private fun until(at: Long): String {
+fun until(at: Long): String {
     val minutes = maxOf(0, at - now() + 59) / 60
     val (d, h, m) = Triple(minutes / 1440, minutes / 60 % 24, minutes % 60)
     val (day, hour, min) = Triple(tr(" d", "일"), tr(" h", "시간"), tr(" min", "분"))
@@ -98,7 +98,7 @@ private fun until(at: Long): String {
     }
 }
 
-private fun clock(at: Long): String {
+fun clock(at: Long): String {
     val time = Instant.ofEpochSecond(at).atZone(ZoneId.systemDefault())
     val hour = time.format(DateTimeFormatter.ofPattern("HH:mm"))
     return when (time.toLocalDate()) {
@@ -108,9 +108,29 @@ private fun clock(at: Long): String {
     }
 }
 
-private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
+fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
+
+/** One every eight minutes, also since the last reading. */
+fun resin(n: JSONObject): Int {
+    val (read, most) = n.getInt("resin") to n.getInt("resin_max")
+    if (read >= most) return read
+    return (most - (maxOf(0, n.getLong("resin_full_at") - now()) + 479) / 480).toInt().coerceIn(read, most)
+}
 
 private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+
+/** The account the user chose, also before the worker has followed, or else the one the worker did. */
+fun shown(all: JSONObject): JSONObject? {
+    val (config, state) = all.getJSONObject("config") to all.getJSONObject("state")
+    val roles = state.optJSONArray("roles")?.objects().orEmpty()
+    return roles.find { it.getString("uid") == config.text("uid") } ?: roles.find { it.getString("uid") == state.text("uid") }
+}
+
+/** Its own settings, or the common ones. */
+fun prefs(config: JSONObject, uid: String?): JSONObject = uid?.let { config.optJSONObject("accounts")?.optJSONObject(it) } ?: config
+
+/** What the worker found out about it. */
+fun account(state: JSONObject, uid: String?): JSONObject? = uid?.let { state.optJSONObject("accounts")?.optJSONObject(it) }
 
 private fun JSONArray.strings() = (0 until length()).map(::getString)
 
@@ -249,8 +269,8 @@ fun Screen(all: JSONObject?, app: MainActivity) {
         if (all == null) return@Column
         val (config, state) = all.getJSONObject("config") to all.getJSONObject("state")
         val roles = state.getJSONArray("roles").objects()
-        // the account just tapped, also before the worker has followed
-        val role = roles.find { it.getString("uid") == config.text("uid") } ?: roles.find { it.getString("uid") == state.text("uid") }
+        val role = shown(all)
+        val mine = prefs(config, role?.getString("uid"))
         // each page keeps its own place
         key(tab) {
             Column(
@@ -258,11 +278,11 @@ fun Screen(all: JSONObject?, app: MainActivity) {
                     .padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 Arrangement.spacedBy(12.dp),
             ) {
-                if (roles.size > 1 && tab != 2) Accounts(roles, role, app)
+                if (roles.size > 1) Accounts(roles, role, app)
                 when (tab) {
-                    0 -> Now(config, state, role, app) { tab = 1 }
-                    1 -> Codes(config, state, role, app)
-                    else -> Settings(config, state, role, app)
+                    0 -> Now(mine, state, role, app) { tab = 1 }
+                    1 -> Codes(mine, state, role, app)
+                    else -> Settings(config, mine, state, roles, role?.getString("uid"), app)
                 }
             }
         }
@@ -273,7 +293,7 @@ fun Screen(all: JSONObject?, app: MainActivity) {
 private fun Accounts(roles: List<JSONObject>, chosen: JSONObject?, app: MainActivity) {
     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         for (r in roles) {
-            val on = r === chosen
+            val on = r.getString("uid") == chosen?.getString("uid")
             val server = when (r.getString("region")) {
                 "os_asia" -> tr("Asia", "아시아")
                 "os_usa" -> tr("America", "아메리카")
@@ -330,12 +350,14 @@ private fun RowScope.Tile(title: String, value: String, hint: String, ready: Boo
 
 @Composable
 private fun ColumnScope.Now(c: JSONObject, s: JSONObject, role: JSONObject?, app: MainActivity, codes: () -> Unit) {
-    val problem = s.text("notes_problem")
+    val account = account(s, role?.getString("uid"))
+    // of the login, or else of this account
+    val problem = s.text("notes_problem") ?: account?.text("notes_problem")
     val login = s.getString("login")
     if (problem != null) Warning(problem)
     if (login != "good") Login(app)
     fun on(key: String) = c.getJSONObject(key).getBoolean("on")
-    val n = if (role?.getString("uid") == s.text("uid")) s.optJSONObject("notes") else null
+    val n = account?.optJSONObject("notes")
     if (n != null) {
         val t = now()
         if (on("resin")) Resin(n, c.getInt("resin_at"))
@@ -428,9 +450,7 @@ private fun ColumnScope.Now(c: JSONObject, s: JSONObject, role: JSONObject?, app
 @Composable
 private fun Resin(n: JSONObject, wanted: Int) {
     val (most, at) = n.getInt("resin_max") to n.getLong("resin_full_at")
-    val read = n.getInt("resin")
-    // one every eight minutes, also since the last reading
-    val resin = if (read >= most) read else (most - (maxOf(0, at - now()) + 479) / 480).toInt().coerceIn(read, most)
+    val resin = resin(n)
     val gold = resin >= minOf(wanted, most)
     Column(Modifier.fillMaxWidth().card().padding(20.dp), Arrangement.spacedBy(12.dp)) {
         Small(tr("Original Resin", "오리지널 레진"))
@@ -451,7 +471,7 @@ private fun Resin(n: JSONObject, wanted: Int) {
 
 @Composable
 private fun ColumnScope.Codes(c: JSONObject, s: JSONObject, role: JSONObject?, app: MainActivity) {
-    s.text("redeem_problem")?.let { Warning(it) }
+    (s.text("redeem_problem") ?: account(s, role?.getString("uid"))?.text("redeem_problem"))?.let { Warning(it) }
     s.text("offers_problem")?.let { Warning(tr("The code lists cannot be read: ", "코드 목록을 읽지 못했습니다: ") + it) }
     if (s.getString("login") != "good" || s.getString("redeem_login") != "good") Login(app)
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -495,7 +515,9 @@ private fun ColumnScope.Codes(c: JSONObject, s: JSONObject, role: JSONObject?, a
 }
 
 @Composable
-private fun ColumnScope.Settings(c: JSONObject, s: JSONObject, role: JSONObject?, app: MainActivity) {
+private fun ColumnScope.Settings(
+    all: JSONObject, c: JSONObject, s: JSONObject, roles: List<JSONObject>, uid: String?, app: MainActivity,
+) {
     @Composable
     fun Watch(key: String, title: String, hint: String = "") {
         val watch = c.getJSONObject(key)
@@ -503,17 +525,14 @@ private fun ColumnScope.Settings(c: JSONObject, s: JSONObject, role: JSONObject?
         val label = { m: Int -> if (m % 60 == 0) "${m / 60}" + tr(" h", "시간") else "$m" + tr(" min", "분") }
         val choice = @Composable {
             Choice(every, (listOf(10, 30, 60, 180) + every).distinct().sorted().map { it to label(it) }) { m ->
-                app.change { getJSONObject(key).put("every", m) }
+                app.change(uid) { getJSONObject(key).put("every", m) }
             }
         }
-        Toggle(title, hint, on, if (on) choice else null) { app.change { getJSONObject(key).put("on", it) } }
+        Toggle(title, hint, on, if (on) choice else null) { app.change(uid) { getJSONObject(key).put("on", it) } }
     }
     Heading(tr("Automatic", "자동 실행"))
     Column(Modifier.fillMaxWidth().card()) {
         Watch("codes", tr("Redeem new codes", "새 리딤코드 자동 신청"), tr("Looks for codes and redeems them", "새 코드를 찾아 바로 신청합니다"))
-        HorizontalDivider(color = Line)
-        val last = s.text("check_in_problem") ?: s.text("checked_in")?.let { tr("Last: ", "마지막 출석: ") + it } ?: tr("Once a day", "하루 한 번")
-        Toggle(tr("Daily check-in", "HoYoLAB 자동 출석"), last, c.getBoolean("auto_check_in")) { app.change { put("auto_check_in", it) } }
     }
     Heading(tr("What to watch", "확인할 항목"))
     Column(Modifier.fillMaxWidth().card()) {
@@ -536,15 +555,19 @@ private fun ColumnScope.Settings(c: JSONObject, s: JSONObject, role: JSONObject?
         val at = c.getInt("resin_at")
         val choice = @Composable {
             Small(tr("When resin reaches", "레진이 이만큼 차면"))
-            Choice(at, (listOf(120, 160, 180, 200) + at).distinct().sorted().map { it to "$it" }) { app.change { put("resin_at", it) } }
+            Choice(at, (listOf(120, 160, 180, 200) + at).distinct().sorted().map { it to "$it" }) { app.change(uid) { put("resin_at", it) } }
         }
         val on = c.getBoolean("notify")
-        Toggle(tr("Show notifications", "알림 받기"), "", on, if (on) choice else null) { app.change { put("notify", it) } }
+        Toggle(tr("Show notifications", "알림 받기"), "", on, if (on) choice else null) { app.change(uid) { put("notify", it) } }
+    }
+    Heading(tr("HoYoLAB account", "HoYoLAB 계정"), if (roles.size > 1) tr("the same for all accounts", "모든 계정에 공통") else "")
+    Column(Modifier.fillMaxWidth().card()) {
+        val last = s.text("check_in_problem") ?: s.text("checked_in")?.let { tr("Last: ", "마지막 출석: ") + it } ?: tr("Once a day", "하루 한 번")
+        Toggle(tr("Daily check-in", "HoYoLAB 자동 출석"), last, all.getBoolean("auto_check_in")) { app.change { put("auto_check_in", it) } }
     }
     if (s.getString("login") != "missing") {
-        Heading(tr("HoYoLAB account", "HoYoLAB 계정"))
         Row(Modifier.fillMaxWidth().card().padding(18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Small(role?.let { it.getString("nickname") + "\nUID " + it.getString("uid") }.orEmpty())
+            Small(roles.joinToString("\n") { it.getString("nickname") + " · UID " + it.getString("uid") })
             Press(tr("Log out", "로그아웃"), act = app::logOut)
         }
     }

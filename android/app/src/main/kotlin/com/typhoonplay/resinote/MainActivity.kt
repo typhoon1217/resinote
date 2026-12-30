@@ -58,11 +58,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         visit = null
+        thread { Widget.update(applicationContext) }
         super.onStop()
     }
 
     fun change(edit: JSONObject.() -> Unit) {
         store.change(edit)
+        all = store.read()
+    }
+
+    fun change(uid: String?, edit: JSONObject.() -> Unit) {
+        store.change(uid, edit)
         all = store.read()
     }
 

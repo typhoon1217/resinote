@@ -8,7 +8,7 @@ mod view;
 
 use gpui::{App, Bounds, Context, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use resinote_core::cookie::Cookies;
-use resinote_core::state::{self, Config, State};
+use resinote_core::state::{self, Config, Prefs, State};
 use resinote_core::worker::{Platform, Worker};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -90,6 +90,12 @@ impl Main {
         let saved = state::save(&self.dir.join(state::CONFIG), &self.config);
         self.problem = saved.err().map(|e| e.to_string());
         cx.notify();
+    }
+
+    /// Changes the settings of the account shown, and of no other
+    fn set_prefs(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Prefs)) {
+        let uid = self.chosen().map(|r| r.uid.clone());
+        self.set(cx, |c| change(c.prefs_mut(uid.as_deref())));
     }
 
     fn log_in(&mut self, cx: &mut Context<Self>) {

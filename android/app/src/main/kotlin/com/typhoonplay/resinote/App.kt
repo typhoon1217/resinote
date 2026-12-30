@@ -51,6 +51,7 @@ class Pass(context: Context, parameters: WorkerParameters) : Worker(context, par
     override fun doWork(): Result {
         val store = Store(applicationContext)
         if (store.hasLogin()) Core.work(store.dir, Phone(applicationContext) { !isStopped }, korean, true)
+        Widget.update(applicationContext)
         return Result.success()
     }
 }
@@ -114,6 +115,14 @@ class Store(context: Context) {
         val config = read()?.getJSONObject("config") ?: return
         config.edit()
         Core.write(dir, config.toString())
+    }
+
+    /** Changes the settings of one account, which start as a copy of the common ones; Rust drops what does not belong there. */
+    fun change(uid: String?, edit: JSONObject.() -> Unit) = change {
+        if (uid == null) return@change edit()
+        val accounts = getJSONObject("accounts")
+        if (!accounts.has(uid)) accounts.put(uid, JSONObject(toString()).apply { remove("accounts") })
+        accounts.getJSONObject(uid).edit()
     }
 
     private fun key(): SecretKey {

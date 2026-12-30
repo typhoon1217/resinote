@@ -40,7 +40,7 @@ class LoginActivity : ComponentActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = WebViewClient()
-            loadUrl(PAGE)
+            loadUrl(LOGIN + tr("en-us", "ko-kr"))
         }
         onBackPressedDispatcher.addCallback(this) { if (web.canGoBack()) web.goBack() else finish() }
         setContent {
@@ -61,7 +61,7 @@ class LoginActivity : ComponentActivity() {
     }
 
     private fun look() {
-        val found = CookieManager.getInstance().getCookie(PAGE)?.let { Core.login(it, true) }
+        val found = CookieManager.getInstance().getCookie(SITE)?.let { Core.login(it, true) }
         if (found == null) {
             hand.postDelayed(::look, 1000)
             return
@@ -81,6 +81,9 @@ class LoginActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val PAGE = "https://www.hoyolab.com/"
+        const val SITE = "https://www.hoyolab.com/"
+
+        // The home page asks a phone to get the HoYoLAB app or pick a game first; this one opens the login right away.
+        const val LOGIN = "https://act.hoyolab.com/app/community-game-records-sea/m.html?lang="
     }
 }
