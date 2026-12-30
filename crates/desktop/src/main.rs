@@ -140,7 +140,7 @@ impl Main {
         cx.notify();
     }
 
-    /// For the Android app, where Google's login does not work
+    /// For the phone apps, where Google's login does not work
     fn copy_login(&mut self, cx: &mut Context<Self>) {
         match Desktop.cookies() {
             Ok(Some(c)) => {
@@ -170,7 +170,13 @@ impl Main {
     }
 }
 
+#[cfg(target_os = "macos")]
+gpui::actions!(resinote, [Quit]);
+
 fn main() {
+    // so that notifications carry resinote's name and icon; fails harmlessly outside the .app
+    #[cfg(target_os = "macos")]
+    let _ = notify_rust::set_application("com.typhoonplay.resinote");
     match std::env::args().nth(1).as_deref() {
         None => {
             std::thread::spawn(|| report(Worker::new(system::dir(), Desktop).run(|_| true)));
@@ -192,7 +198,14 @@ fn report(result: std::io::Result<()>) {
 }
 
 fn open() {
-    gpui_platform::application().run(|cx: &mut App| {
+    // on macOS a program otherwise stays open without a window
+    gpui_platform::application().with_quit_mode(gpui::QuitMode::LastWindowClosed).run(|cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        {
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.bind_keys([gpui::KeyBinding::new("cmd-q", Quit, None)]);
+            cx.set_menus([gpui::Menu::new("resinote").items([gpui::MenuItem::action(tr("Quit resinote", "resinote 종료"), Quit)])]);
+        }
         let fonts = [
             include_bytes!("../fonts/Pretendard-Regular.otf").as_slice(),
             include_bytes!("../fonts/Pretendard-SemiBold.otf").as_slice(),

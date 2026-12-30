@@ -19,7 +19,14 @@ keyring = { version = "3", features = ["windows-native"] }
 notify-rust = "4"
 winreg = "0.55"
 
-[target.'cfg(not(windows))'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = { version = "0.3", default-features = false, features = ["font-kit"] }
+# runtime_shaders: Xcode no longer brings the Metal compiler by itself
+gpui_platform = { version = "0.3", default-features = false, features = ["font-kit", "runtime_shaders"] }
+keyring = { version = "3", features = ["apple-native"] }
+notify-rust = "4"
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 gpui = { version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_platform = { version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }

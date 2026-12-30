@@ -2,6 +2,7 @@
 //! genshin.py (MIT, https://github.com/seriaati/genshin.py).
 
 use crate::cookie::Cookies;
+use crate::lang::Lang;
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -170,8 +171,8 @@ fn unwrap(mut answer: Value) -> Result<Value, Error> {
 }
 
 impl HoYoLab {
-    pub fn new(cookies: Cookies, korean: bool) -> Self {
-        HoYoLab { agent: agent(), cookies, lang: if korean { "ko-kr" } else { "en-us" } }
+    pub fn new(cookies: Cookies, lang: Lang) -> Self {
+        HoYoLab { agent: agent(), cookies, lang: lang.code() }
     }
 
     fn get(&self, url: &str, query: &[(&str, &str)], origin: Option<&str>) -> Result<Value, Error> {

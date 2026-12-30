@@ -426,7 +426,7 @@ private fun ColumnScope.Now(c: JSONObject, s: JSONObject, role: JSONObject?, app
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) { pair.forEach { it() } }
         }
         val minutes = (t - n.getLong("at")) / 60
-        Small(if (minutes < 1) tr("Updated just now", "방금 갱신") else tr("Updated $minutes min ago", "${minutes}분 전 갱신"))
+        Small(if (minutes < 1) tr("Updated just now", "방금 갱신") else tr("Updated {} min ago", "{}분 전 갱신").replace("{}", "$minutes"))
     } else if (login == "good" && problem == null) {
         Small(tr("Reading from HoYoLAB…", "HoYoLAB에서 읽는 중…"), Modifier.fillMaxWidth().card().padding(20.dp))
     }
@@ -440,7 +440,7 @@ private fun ColumnScope.Now(c: JSONObject, s: JSONObject, role: JSONObject?, app
         Small(
             when {
                 !on("codes") -> tr("Off", "자동 신청 꺼짐")
-                waiting > 0 -> tr("$waiting waiting", "${waiting}개 신청 대기")
+                waiting > 0 -> tr("{} waiting", "{}개 신청 대기").replace("{}", "$waiting")
                 else -> tr("Nothing new", "새 코드 없음")
             } + "  ›",
         )

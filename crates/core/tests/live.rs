@@ -5,7 +5,7 @@ use resinote_core::{codes, cookie::Cookies};
 
 fn stranger() -> HoYoLab {
     let c = "ltoken_v2=v2_x; ltuid_v2=1; ltmid_v2=x; cookie_token_v2=v2_x; account_id_v2=1; account_mid_v2=x";
-    HoYoLab::new(Cookies::parse(c).unwrap(), true)
+    HoYoLab::new(Cookies::parse(c).unwrap(), resinote_core::lang::Lang::Ko)
 }
 
 #[test]

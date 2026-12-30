@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val mine = Any()
         visit = mine
-        thread { Core.work(store.dir, Phone(applicationContext) { visit === mine }, korean, false) }
+        thread { Core.work(store.dir, Phone(applicationContext) { visit === mine }, locale, false) }
         if (Build.VERSION.SDK_INT >= 33 && store.hasLogin()) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 

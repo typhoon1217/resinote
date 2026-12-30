@@ -1,6 +1,6 @@
 //! What the window looks like: the state now, the codes, and the settings, each on a page.
 
-use crate::system::{self, tr};
+use crate::system::tr;
 use crate::{LOGIN_COPIED, Main, REDEEM_PAGE, TIP_PAGE, Tab};
 use gpui::{
     AnyElement, ClickEvent, ClipboardItem, Context, Div, ElementId, FontWeight, SharedString, Window, div, prelude::*,
@@ -54,8 +54,7 @@ fn clock(at: i64) -> String {
 fn ago(at: i64) -> String {
     match (now() - at) / 60 {
         ..=0 => tr("Updated just now", "방금 갱신").into(),
-        m @ 1..60 if *system::KOREAN => format!("{m}분 전 갱신"),
-        m @ 1..60 => format!("Updated {m} min ago"),
+        m @ 1..60 => tr("Updated {} min ago", "{}분 전 갱신").replace("{}", &m.to_string()),
         _ => format!("{} {}", tr("Updated", "갱신"), clock(at)),
     }
 }
@@ -364,7 +363,13 @@ impl Main {
 
     fn login(&self, cx: &mut Context<Self>) -> AnyElement {
         let open = self.logging_in.clone();
-        let hint = if open.is_some() {
+        let hint = if open.is_some() && cfg!(target_os = "macos") {
+            // closing the last window does not end a program there
+            tr(
+                "Log in in the browser window that opened, then quit that browser with ⌘Q. resinote does the rest.",
+                "새로 열린 브라우저 창에서 로그인한 뒤, ⌘Q로 그 브라우저를 종료해 주세요. 나머지는 자동으로 연결됩니다.",
+            )
+        } else if open.is_some() {
             tr(
                 "Log in in the browser window that opened, then close that window. resinote does the rest.",
                 "새로 열린 브라우저 창에서 로그인한 뒤, 그 창을 닫아 주세요. 나머지는 자동으로 연결됩니다.",
@@ -822,8 +827,8 @@ impl Main {
                 false,
                 tr("Move the login to your phone", "휴대폰으로 로그인 옮기기"),
                 tr(
-                    "Paste it in the Android app. Whoever has it can use your HoYoLAB account, so send it only to yourself.",
-                    "Android 앱에서 붙여넣으세요. 이 정보가 있으면 누구나 내 HoYoLAB 계정을 쓸 수 있으니 나에게만 보내세요.",
+                    "Paste it in the phone app. Whoever has it can use your HoYoLAB account, so send it only to yourself.",
+                    "휴대폰 앱에서 붙여넣으세요. 이 정보가 있으면 누구나 내 HoYoLAB 계정을 쓸 수 있으니 나에게만 보내세요.",
                 ),
                 self.button("copy-login", label, false, cx, Self::copy_login),
             ));

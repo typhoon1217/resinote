@@ -33,8 +33,9 @@ test:
   stage: check
   script:
     - rustup component add clippy
+    - ci/words.py
     - cargo test --locked -p resinote-core
-    - cargo clippy --locked -p resinote-core -p resinote-android --all-targets -- -D warnings
+    - cargo clippy --locked -p resinote-core -p resinote-android -p resinote-ios --all-targets -- -D warnings
 
 .package:
   extends: .rust

@@ -5,6 +5,7 @@
 pub mod api;
 pub mod codes;
 pub mod cookie;
+pub mod lang;
 pub mod redeem;
 pub mod state;
 pub mod worker;

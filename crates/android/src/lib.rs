@@ -5,6 +5,7 @@ use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jstring};
 use jni::{JNIEnv, JavaVM};
 use resinote_core::cookie::Cookies;
+use resinote_core::lang::Lang;
 use resinote_core::state::{self, Config, State};
 use resinote_core::worker::{Platform, Worker};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -14,7 +15,7 @@ use std::time::Duration;
 struct Host {
     vm: JavaVM,
     host: GlobalRef,
-    korean: bool,
+    lang: Lang,
 }
 
 impl Host {
@@ -57,8 +58,8 @@ impl Platform for &Host {
         });
     }
 
-    fn korean(&self) -> bool {
-        self.korean
+    fn lang(&self) -> Lang {
+        self.lang
     }
 }
 
@@ -73,13 +74,14 @@ pub extern "system" fn Java_com_typhoonplay_resinote_Core_work<'a>(
     _: JClass<'a>,
     dir: JString<'a>,
     host: JObject<'a>,
-    korean: jboolean,
+    locale: JString<'a>,
     once: jboolean,
 ) {
     // a panic must not cross into Java
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let dir = PathBuf::from(text(&mut env, &dir)?);
-        let host = Host { vm: env.get_java_vm().ok()?, host: env.new_global_ref(host).ok()?, korean: korean != 0 };
+        let lang = Lang::of(&text(&mut env, &locale)?);
+        let host = Host { vm: env.get_java_vm().ok()?, host: env.new_global_ref(host).ok()?, lang };
         let worker = Worker::new(dir, &host);
         if once != 0 {
             // Android stops background work after ten minutes
@@ -141,4 +143,18 @@ pub extern "system" fn Java_com_typhoonplay_resinote_Core_write<'a>(
         state::save(&dir.join(state::CONFIG), &config).ok()
     }));
     done.ok().flatten().is_some().into()
+}
+
+/// The translations into the language of `locale` by the English text, as a JSON object; empty for
+/// English and Korean, which are in the code
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_typhoonplay_resinote_Core_words<'a>(
+    mut env: JNIEnv<'a>,
+    _: JClass<'a>,
+    locale: JString<'a>,
+) -> jstring {
+    let found = catch_unwind(AssertUnwindSafe(|| {
+        serde_json::to_string(&Lang::of(&text(&mut env, &locale)?).words()).ok()
+    }));
+    answer(&mut env, found.ok().flatten())
 }

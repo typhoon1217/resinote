@@ -1,0 +1,12 @@
+[package]
+name = "resinote-ios"
+version.workspace = true
+edition.workspace = true
+description = "What the iOS app calls (ios/)"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+resinote-core = { path = "../core" }
+serde_json = "1"

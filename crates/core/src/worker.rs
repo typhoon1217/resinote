@@ -3,6 +3,7 @@
 
 use crate::api::{Api, Error, HoYoLab, Role};
 use crate::cookie::Cookies;
+use crate::lang::Lang;
 use crate::redeem;
 use crate::state::{self, Config, Login, Prefs, State};
 use crate::{codes, now};
@@ -21,7 +22,7 @@ pub trait Platform {
     /// The login, from wherever this system keeps secrets
     fn cookies(&self) -> Result<Option<Cookies>, String>;
     fn notify(&self, title: &str, body: &str);
-    fn korean(&self) -> bool;
+    fn lang(&self) -> Lang;
 }
 
 pub struct Worker<P> {
@@ -119,7 +120,7 @@ impl<P: Platform> Worker<P> {
         let Some(cookies) = self.platform.cookies().ok().flatten().filter(|_| same) else {
             return self.log_in();
         };
-        self.api = Some(Box::new(HoYoLab::new(cookies, self.platform.korean())));
+        self.api = Some(Box::new(HoYoLab::new(cookies, self.platform.lang())));
         self.codes_last = self.state.offers_at;
         let read = self.state.accounts.iter().filter_map(|(uid, a)| Some((uid.clone(), a.notes.as_ref()?.at)));
         self.notes_last = read.collect();
@@ -127,7 +128,7 @@ impl<P: Platform> Worker<P> {
     }
 
     fn tr(&self, en: &str, ko: &str) -> String {
-        if self.platform.korean() { ko } else { en }.to_owned()
+        self.platform.lang().tr(en, ko).to_owned()
     }
 
     fn save(&self) {
@@ -187,8 +188,8 @@ impl<P: Platform> Worker<P> {
             (account.notes_problem, account.redeem_problem, account.redeem_due) = (None, None, 0);
         }
         self.state.seen = Some(self.config.login);
-        let korean = self.platform.korean();
-        self.api = cookies.map(|c| Box::new(HoYoLab::new(c, korean)) as Box<dyn Api>);
+        let lang = self.platform.lang();
+        self.api = cookies.map(|c| Box::new(HoYoLab::new(c, lang)) as Box<dyn Api>);
         self.notes_last.clear();
         (self.roles_last, self.state.notes_rest) = (0, 0);
         (self.state.redeem_due, self.state.check_in_due) = (0, 0);
@@ -508,8 +509,8 @@ mod tests {
             Ok(None)
         }
         fn notify(&self, _: &str, _: &str) {}
-        fn korean(&self) -> bool {
-            false
+        fn lang(&self) -> Lang {
+            Lang::En
         }
     }
 
@@ -642,8 +643,8 @@ mod tests {
             fn notify(&self, title: &str, _: &str) {
                 self.0.borrow_mut().push(title.into());
             }
-            fn korean(&self) -> bool {
-                false
+            fn lang(&self) -> Lang {
+                Lang::En
             }
         }
         let loud = Loud::default();
@@ -678,8 +679,8 @@ mod tests {
                 Ok(Cookies::parse("ltoken_v2=a; ltuid_v2=1; cookie_token_v2=b; account_id_v2=1"))
             }
             fn notify(&self, _: &str, _: &str) {}
-            fn korean(&self) -> bool {
-                false
+            fn lang(&self) -> Lang {
+                Lang::En
             }
         }
         let dir = std::env::temp_dir().join(format!("resinote-start-{}", std::process::id()));

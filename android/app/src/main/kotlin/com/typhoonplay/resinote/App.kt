@@ -29,9 +29,21 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
-val korean get() = Locale.getDefault().language == "ko"
+val locale: String get() = Locale.getDefault().toLanguageTag()
 
-fun tr(en: String, ko: String) = if (korean) ko else en
+/** The languages that are not in the code, by the English text; see crates/core/src/lang.rs. */
+private object Words {
+    @Volatile private var now: Pair<String, JSONObject>? = null
+
+    fun of(locale: String): JSONObject =
+        (now?.takeIf { it.first == locale } ?: (locale to JSONObject(Core.words(locale) ?: "{}")).also { now = it }).second
+}
+
+fun tr(en: String, ko: String): String {
+    if (Locale.getDefault().language == "ko") return ko
+    val words = Words.of(locale)
+    return words.optString("$en#$ko").ifEmpty { words.optString(en) }.ifEmpty { en }
+}
 
 class App : Application() {
     override fun onCreate() {
@@ -50,7 +62,7 @@ class App : Application() {
 class Pass(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result {
         val store = Store(applicationContext)
-        if (store.hasLogin()) Core.work(store.dir, Phone(applicationContext) { !isStopped }, korean, true)
+        if (store.hasLogin()) Core.work(store.dir, Phone(applicationContext) { !isStopped }, locale, true)
         Widget.update(applicationContext)
         return Result.success()
     }

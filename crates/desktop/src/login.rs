@@ -28,7 +28,15 @@ fn browser() -> Option<PathBuf> {
     places.iter().flat_map(|p| roots.iter().flatten().map(move |r| Path::new(r).join(p))).find(|p| p.is_file())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn browser() -> Option<PathBuf> {
+    let names = ["Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser", "Vivaldi"];
+    let roots = [Some(PathBuf::from("/Applications")), std::env::home_dir().map(|h| h.join("Applications"))];
+    let place = |r: &PathBuf, n: &str| r.join(format!("{n}.app/Contents/MacOS/{n}"));
+    names.iter().flat_map(|n| roots.iter().flatten().map(move |r| place(r, n))).find(|p| p.is_file())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn browser() -> Option<PathBuf> {
     let names = [
         "google-chrome-stable",
@@ -134,7 +142,7 @@ pub fn run(dir: &Path, url: &str, extra: &[&str], cancel: &AtomicBool) -> Result
         Command::new(&program)
             .arg(format!("--user-data-dir={}", profile.display()))
             // both runs must be able to read the profile, whichever keyring there is
-            .args(["--password-store=basic", "--no-first-run", "--no-default-browser-check"])
+            .args(["--password-store=basic", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check"])
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -171,8 +179,8 @@ pub fn run(dir: &Path, url: &str, extra: &[&str], cancel: &AtomicBool) -> Result
     remote.call("Browser.close", json!({}));
     found.flatten().map(Some).ok_or_else(|| {
         tr(
-            "The window was closed without a login. Close it once HoYoLAB shows your profile.",
-            "로그인이 확인되지 않았습니다. HoYoLAB에 내 프로필이 보이면 그때 창을 닫아 주세요.",
+            "No login was found. Wait until HoYoLAB shows your profile before you close the browser.",
+            "로그인이 확인되지 않았습니다. HoYoLAB에 내 프로필이 보인 뒤에 브라우저를 닫아 주세요.",
         )
         .into()
     })

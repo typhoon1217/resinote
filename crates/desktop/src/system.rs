@@ -1,14 +1,15 @@
 //! What the desktop provides: a place for the login, notifications, files, and starting by itself.
 
 use resinote_core::cookie::Cookies;
+use resinote_core::lang::Lang;
 use resinote_core::worker::Platform;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-pub static KOREAN: LazyLock<bool> = LazyLock::new(|| sys_locale::get_locale().is_some_and(|l| l.starts_with("ko")));
+static LANG: LazyLock<Lang> = LazyLock::new(|| Lang::of(&sys_locale::get_locale().unwrap_or_default()));
 
 pub fn tr(en: &'static str, ko: &'static str) -> &'static str {
-    if *KOREAN { ko } else { en }
+    LANG.tr(en, ko)
 }
 
 /// RESINOTE_DIR puts it elsewhere, to try things out
@@ -55,8 +56,8 @@ impl Platform for Desktop {
         }
     }
 
-    fn korean(&self) -> bool {
-        *KOREAN
+    fn lang(&self) -> Lang {
+        *LANG
     }
 }
 
@@ -70,7 +71,43 @@ pub fn start_background() -> std::io::Result<()> {
     c.spawn().map(drop)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn autostart(on: bool) -> std::io::Result<()> {
+    let dirs = directories::BaseDirs::new().ok_or_else(|| std::io::Error::other("no home directory"))?;
+    let file = dirs.home_dir().join("Library/LaunchAgents/com.typhoonplay.resinote.plist");
+    if on {
+        let exe = std::env::current_exe()?;
+        // where macOS runs a downloaded app that was not moved; the place is gone after a restart
+        if exe.components().any(|c| c.as_os_str() == "AppTranslocation") || exe.starts_with("/Volumes") {
+            return Err(std::io::Error::other(tr(
+                "Move resinote to the Applications folder and open it from there.",
+                "resinote를 응용 프로그램 폴더로 옮긴 뒤 거기에서 열어 주세요.",
+            )));
+        }
+        let exe = exe.display().to_string().replace('&', "&amp;").replace('<', "&lt;");
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        let text = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.typhoonplay.resinote</string>
+    <key>ProgramArguments</key><array><string>{exe}</string><string>--background</string></array>
+    <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+"#
+        );
+        std::fs::write(file, text)
+    } else {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn autostart(on: bool) -> std::io::Result<()> {
     let dirs = directories::BaseDirs::new().ok_or_else(|| std::io::Error::other("no home directory"))?;
     let file = dirs.config_dir().join("autostart/resinote.desktop");
